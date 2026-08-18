@@ -327,27 +327,26 @@ class _ImageToSpeechWidgetState extends State<ImageToSpeechWidget> {
     }
   }
 
-  // Long-press while paused: play back everything recorded so far, without
-  // finalizing the session -- lets a contributor check how it sounds before
-  // deciding whether to resume, submit, or restart.
+  // Long-press while paused: finalize and play back the recording.
+  //
+  // This can't preview the still-open, unfinalized session directly --
+  // Android's MediaRecorder only writes the MP4 container's duration/seek
+  // metadata (the moov atom) on stop(), so the file isn't a valid, readable
+  // media source while paused (confirmed on-device: just_audio/ExoPlayer
+  // throws a source error trying to open it). So this reuses the same
+  // validated stop-and-finalize path submit uses, then plays the result.
+  // Trade-off: after previewing, the take is finalized -- tapping the main
+  // button now reviews via playback rather than resuming: submit or reset,
+  // not "keep adding to this take." Pausing and resuming without previewing
+  // still works for unlimited cycles; this only affects the "listen back"
+  // gesture specifically.
   Future<void> _previewPausedRecording() async {
-    if (!_isPaused || _currentFilePath == null) return;
-
-    try {
-      final audioFile = File(_currentFilePath!);
-      if (!await audioFile.exists()) {
-        showErrorMessage('No recording available to preview');
-        return;
-      }
-
-      _audioManager.registerPlayer(_player, _playerId);
-      // Always reload -- the file has grown since any previous preview if
-      // the contributor resumed and paused again in between.
-      await _player.setFilePath(_currentFilePath!);
-      await _player.seek(Duration.zero);
-      await _player.play();
-    } catch (e) {
-      showErrorMessage('Failed to preview recording: $e');
+    if (!_isPaused) return;
+    await _stopRecording();
+    // If duration validation failed, _stopRecording() already showed its
+    // own error and reset state -- nothing left to preview.
+    if (_hasRecording) {
+      await _startPlaying();
     }
   }
 
